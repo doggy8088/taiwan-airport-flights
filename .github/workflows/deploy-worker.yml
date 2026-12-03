@@ -99,6 +99,13 @@ jobs:
             URL_LINE=""
           fi
 
+          CRONS_RAW=$(sed -n 's/^crons[[:space:]]*=[[:space:]]*//p' workers/flight-poller/wrangler.toml | head -1)
+          if [ "${CRONS_RAW}" = "[]" ]; then
+            CRON_DESC='此 Worker 目前已停止排程（`crons = []`），不會自動抓取航班資料。需要恢復時請執行 workflow「啟動或停止 Worker 排程」並選擇 `start`。'
+          else
+            CRON_DESC="此 Worker 設定為每分鐘觸發一次（\`${CRONS_RAW}\`），自動抓取澎湖馬公機場最新航班資訊，並上傳至 Azure Blob Storage。"
+          fi
+
           NOTES=$(printf '%s\n' \
             '## 部署資訊' \
             '' \
@@ -114,7 +121,7 @@ jobs:
             '' \
             '## Cron Trigger 說明' \
             '' \
-            '此 Worker 設定為每分鐘觸發一次（`* * * * *`），自動抓取澎湖馬公機場最新航班資訊，並上傳至 Azure Blob Storage。')
+            "${CRON_DESC}")
 
           gh release create "$TAG" \
             --title "Worker 部署：${TAG}" \

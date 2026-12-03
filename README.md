@@ -75,6 +75,8 @@ taiwan-airport-flights/
 
 利用 **Cloudflare Workers + Cron Trigger** 每分鐘觸發一次 Worker，抓取最新航班資訊後上傳至 Azure Blob Storage。
 
+> **目前狀態：排程已暫停**（`wrangler.toml` 為 `crons = []`）。網站仍可存取，但航班資料不會更新。要恢復輪詢，請到 GitHub Actions 執行 **啟動或停止 Worker 排程** workflow 並選擇 `start`。
+
 - 無需長時間佔用 GitHub Actions 分鐘數
 - 每分鐘觸發，無時段切換間隔損失
 - Cloudflare Workers 免費方案每日 10 萬次請求，日常使用（約 960 次/日）遠低於上限
