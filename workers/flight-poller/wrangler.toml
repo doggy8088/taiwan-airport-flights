@@ -3,7 +3,10 @@ main = "src/index.js"
 compatibility_date = "2024-09-23"
 
 # Cron Trigger：目前已暫停排程（不再每分鐘觸發）
-# 若日後要恢復輪詢，將 crons 改回 ["* * * * *"] 並重新部署即可
+# 恢復方式：使用 GitHub Actions workflow「啟動或停止 Worker 排程」選擇 start，
+#           或將 crons 改回 ["* * * * *"] 並重新部署。
+# 注意：實測將 crons 設為空陣列再部署，並不會移除已存在的 Cron Trigger，
+#       要停止排程請用上述 workflow，或至 Cloudflare Dashboard 刪除 Trigger。
 # 格式：分 時 日 月 星期（與 crontab 相同）
 [triggers]
 crons = []

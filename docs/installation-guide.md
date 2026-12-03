@@ -416,7 +416,7 @@ npx wrangler deploy
 
 **方式二（Dashboard）**：Workers & Pages → `taiwan-airport-flights` → **Triggers** → 刪除 Cron。
 
-**方式三（設定檔）**：
+**方式三（設定檔，實測無效）**：`wrangler.toml` 的 `crons` 改為空陣列後部署，**不會**移除已存在的 Cron Trigger。
 
 ```toml
 [triggers]
@@ -424,10 +424,12 @@ crons = []
 ```
 
 ```bash
-npx wrangler deploy
+npx wrangler deploy   # 實測：部署成功，但舊的 * * * * * 仍存在
 ```
 
-> 三種方式都只停止排程，**不會刪除 Worker**。恢復時把 `crons` 改回 `["* * * * *"]` 並重新部署，或使用方式一選擇 `start`。
+> 2026-12-03 實測：以 `crons = []` 部署後，Cloudflare 上的排程仍為 `* * * * *`（`created_on` 未變），必須透過方式一或方式二的 API／Dashboard 才會真正移除。因此**不建議**用設定檔作為暫停手段。
+
+> 方式一與方式二都只停止排程，**不會刪除 Worker**。恢復時使用方式一選擇 `start`，或把 `crons` 改回 `["* * * * *"]` 並重新部署。
 >
 > 暫停後航班資料會停止更新，網站仍可存取但顯示最後一次的資料。
 
