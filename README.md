@@ -61,8 +61,11 @@ taiwan-airport-flights/
 
 1. 前往 GitHub repository 的 **Settings** > **Pages**
 2. 在 **Source** 下選擇 **GitHub Actions**
-3. 推送變更到 `gas-penghu-flight-monitor` 分支後，GitHub Actions 會先執行 `npm run pages:build`，再部署 `public/dist`
+3. 推送變更到 `main` 分支後，GitHub Actions 會先執行 `npm run pages:build`，再部署 `public/dist`
 4. 部署完成後即可透過 GitHub Pages 網址存取
+
+- 正式站網址：<https://taiwan-airport-flights.gh.miniasp.com/>
+- 從零開始的完整安裝步驟請見 [docs/installation-guide.md](docs/installation-guide.md)
 
 ## 航班資料輪詢並上傳 Azure Blob
 
