@@ -171,6 +171,8 @@ az storage blob upload \
 
 > 注意：`data.json` 是純 JSON，正式檔是 **JSONP**（外層包 `__penghuFlightDataCallback(...)`）。手動上傳僅供連通性測試，Worker 執行後會被正確格式覆寫。
 
+> 若 `--auth-mode login` 出現權限錯誤，代表登入帳號缺少資料平面角色（`Storage Blob Data Contributor`）。可改用 `--auth-mode key` 搭配儲存體帳戶金鑰，或請管理員指派角色。
+
 ---
 
 ## 步驟二：前端 GitHub Pages
@@ -213,7 +215,9 @@ npm start     # 先 build，再啟動開發伺服器並監看變更
 
    | 類型 | 名稱 | 值 | Proxy |
    |---|---|---|---|
-   | CNAME | `taiwan-airport-flights`（相對於 `gh.miniasp.com`） | `<owner>.github.io` | **關閉（DNS only）** |
+   | CNAME | `taiwan-airport-flights.gh`（zone 為 `miniasp.com` 時） | `<owner>.github.io` | **關閉（DNS only）** |
+
+   > 記錄名稱取決於 DNS zone。若 zone 是 `miniasp.com`，名稱為 `taiwan-airport-flights.gh`；若 zone 是 `gh.miniasp.com`，名稱則為 `taiwan-airport-flights`。兩者最終都要解析為 `taiwan-airport-flights.gh.miniasp.com`。
 
 3. 等待 DNS 生效後勾選 **Enforce HTTPS**
 
@@ -253,7 +257,7 @@ compatibility_date = "2024-09-23"
 crons = ["* * * * *"]
 ```
 
-- `crons` 為每分鐘觸發。Worker 内部仍會檢查台北時間，僅在 **07:00–22:59** 執行抓取與上傳。
+- `crons` 為每分鐘觸發。Worker 內部仍會檢查台北時間，僅在 **07:00–22:59** 執行抓取與上傳。
 
 ### 3.3 部署
 
