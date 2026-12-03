@@ -1,0 +1,183 @@
+name: 啟動或停止 Worker 排程
+
+# 用途：不需要修改程式碼或本機安裝 Wrangler，直接從 GitHub Actions 頁面
+# 啟動（start）或停止（stop）Cloudflare Worker 的 Cron 排程。
+#
+# - stop：移除 Cron Trigger，Worker 本體保留，不再有任何排程執行
+# - start：重新加入每分鐘觸發的 Cron Trigger
+#
+# 此 workflow 會同時把結果寫回 workers/flight-poller/wrangler.toml，
+# 讓 repo 設定與 Cloudflare 上的實際狀態保持一致。
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'start = 恢復每分鐘輪詢；stop = 停止排程（保留 Worker）'
+        required: true
+        type: choice
+        default: stop
+        options:
+          - stop
+          - start
+
+permissions:
+  contents: write
+
+# 與部署 workflow 分開，避免同時改動同一個 Worker 的排程
+concurrency:
+  group: worker-schedule-toggle
+  cancel-in-progress: false
+
+jobs:
+  toggle:
+    name: 切換排程
+    runs-on: ubuntu-latest
+    env:
+      CF_API_TOKEN: ${{ secrets.CF_ACCOUNT_KEY }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      ACTION: ${{ inputs.action }}
+      CRON_EXPR: '* * * * *'
+      WRANGLER_TOML: workers/flight-poller/wrangler.toml
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 檢查必要 Secrets
+        run: |
+          set -euo pipefail
+          if [ -z "${CF_API_TOKEN}" ]; then
+            echo "::error::缺少 secret CF_ACCOUNT_KEY"
+            exit 1
+          fi
+          if [ -z "${CF_ACCOUNT_ID}" ]; then
+            echo "::error::缺少 secret CF_ACCOUNT_ID"
+            exit 1
+          fi
+
+      - name: 讀取 Worker 名稱
+        id: cfg
+        run: |
+          set -euo pipefail
+          WORKER_NAME=$(grep -E '^name[[:space:]]*=' "${WRANGLER_TOML}" \
+            | head -1 | cut -d'=' -f2 | tr -d ' "')
+          if [ -z "${WORKER_NAME}" ]; then
+            echo "::error::無法從 ${WRANGLER_TOML} 讀取 Worker 名稱"
+            exit 1
+          fi
+          echo "worker_name=${WORKER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Worker 名稱：${WORKER_NAME}"
+
+      - name: 查詢目前排程
+        id: before
+        env:
+          WORKER_NAME: ${{ steps.cfg.outputs.worker_name }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/workers/scripts/${WORKER_NAME}/schedules"
+          RESP=$(curl -sS --max-time 30 "${URL}" -H "Authorization: Bearer ${CF_API_TOKEN}")
+
+          if ! echo "${RESP}" | jq -e '.success == true' > /dev/null 2>&1; then
+            echo "::error::查詢排程失敗：$(echo "${RESP}" | jq -r '[.errors[]?.message] | join(", ")' 2>/dev/null || echo "${RESP}")"
+            echo "::error::請確認 CF_ACCOUNT_KEY 具備 Workers Scripts:Edit 權限，且帳號 ID 正確"
+            exit 1
+          fi
+
+          CURRENT=$(echo "${RESP}" | jq -c '.result.schedules // []')
+          echo "目前排程：${CURRENT}"
+          echo "current=${CURRENT}" >> "$GITHUB_OUTPUT"
+
+      - name: 套用排程變更
+        id: apply
+        env:
+          WORKER_NAME: ${{ steps.cfg.outputs.worker_name }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/workers/scripts/${WORKER_NAME}/schedules"
+
+          if [ "${ACTION}" = "start" ]; then
+            BODY=$(jq -cn --arg cron "${CRON_EXPR}" '[{cron: $cron}]')
+          else
+            BODY='[]'
+          fi
+
+          echo "套用內容：${BODY}"
+          RESP=$(curl -sS --max-time 30 -X PUT "${URL}" \
+            -H "Authorization: Bearer ${CF_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data "${BODY}")
+
+          if ! echo "${RESP}" | jq -e '.success == true' > /dev/null 2>&1; then
+            echo "::error::套用排程失敗：$(echo "${RESP}" | jq -r '[.errors[]?.message] | join(", ")' 2>/dev/null || echo "${RESP}")"
+            exit 1
+          fi
+
+      - name: 驗證結果
+        id: verify
+        env:
+          WORKER_NAME: ${{ steps.cfg.outputs.worker_name }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/workers/scripts/${WORKER_NAME}/schedules"
+          RESP=$(curl -sS --max-time 30 "${URL}" -H "Authorization: Bearer ${CF_API_TOKEN}")
+          COUNT=$(echo "${RESP}" | jq '.result.schedules // [] | length')
+          RESULT=$(echo "${RESP}" | jq -c '.result.schedules // []')
+          echo "變更後排程：${RESULT}"
+
+          if [ "${ACTION}" = "start" ] && [ "${COUNT}" -lt 1 ]; then
+            echo "::error::預期應有排程，但實際為 ${COUNT} 筆"
+            exit 1
+          fi
+          if [ "${ACTION}" = "stop" ] && [ "${COUNT}" -ne 0 ]; then
+            echo "::error::預期應無排程，但實際仍有 ${COUNT} 筆"
+            exit 1
+          fi
+
+          echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
+          echo "result=${RESULT}" >> "$GITHUB_OUTPUT"
+
+      - name: 同步 wrangler.toml
+        run: |
+          set -euo pipefail
+          if [ "${ACTION}" = "start" ]; then
+            LINE="crons = [\"${CRON_EXPR}\"]"
+            MSG="chore(flight-poller): 透過 workflow 恢復 Cron 排程"
+          else
+            LINE="crons = []"
+            MSG="chore(flight-poller): 透過 workflow 停止 Cron 排程"
+          fi
+
+          # 只替換 crons 設定行，保留其他註解與設定
+          sed -i -E "s|^crons[[:space:]]*=.*|${LINE}|" "${WRANGLER_TOML}"
+
+          if git diff --quiet -- "${WRANGLER_TOML}"; then
+            echo "wrangler.toml 無變更，略過 commit"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${WRANGLER_TOML}"
+          git commit -m "${MSG}" -m "由 workflow 自動同步，避免 repo 設定與 Cloudflare 實際狀態不一致。"
+          git push
+
+      - name: 寫入執行摘要
+        if: always()
+        run: |
+          {
+            echo "## Worker 排程切換結果"
+            echo ""
+            echo "| 項目 | 值 |"
+            echo "|---|---|"
+            echo "| 動作 | \`${ACTION}\` |"
+            echo "| Worker | \`${{ steps.cfg.outputs.worker_name }}\` |"
+            echo "| 變更前排程 | \`${{ steps.before.outputs.current }}\` |"
+            echo "| 變更後排程 | \`${{ steps.verify.outputs.result }}\` |"
+            echo ""
+            if [ "${ACTION}" = "stop" ]; then
+              echo "> 排程已停止。網站仍可存取，但航班資料會停在最後一次成功寫入的時間。"
+            else
+              echo "> 排程已恢復，將於台北時間 07:00-22:59 每分鐘抓取並上傳。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

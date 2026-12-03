@@ -258,6 +258,7 @@ crons = ["* * * * *"]
 ```
 
 - `crons` 為每分鐘觸發。Worker 內部仍會檢查台北時間，僅在 **07:00–22:59** 執行抓取與上傳。
+- **目前 repo 的設定為 `crons = []`（排程已暫停）**。要開始輪詢請改回 `crons = ["* * * * *"]` 並重新部署，或使用 [啟動或停止 Worker 排程](#暫停或恢復-cron-trigger) workflow 選擇 `start`。
 
 ### 3.3 部署
 
@@ -407,11 +408,15 @@ cd workers/flight-poller
 npx wrangler deploy
 ```
 
-### 暫停 Cron Trigger
+### 暫停或恢復 Cron Trigger
 
-**方式一（Dashboard）**：Workers & Pages → `taiwan-airport-flights` → **Triggers** → 刪除 Cron。
+**方式一（GitHub Actions，建議）**：到 **Actions** → **啟動或停止 Worker 排程** → **Run workflow**，選擇 `stop` 或 `start`。
 
-**方式二（設定檔）**：
+此 workflow 會直接呼叫 Cloudflare API 修改排程，並把結果同步回 `workers/flight-poller/wrangler.toml`，確保 repo 設定與雲端實際狀態一致。執行完成後可在該次執行的 **Summary** 看到變更前後的排程。
+
+**方式二（Dashboard）**：Workers & Pages → `taiwan-airport-flights` → **Triggers** → 刪除 Cron。
+
+**方式三（設定檔）**：
 
 ```toml
 [triggers]
@@ -422,6 +427,8 @@ crons = []
 npx wrangler deploy
 ```
 
+> 三種方式都只停止排程，**不會刪除 Worker**。恢復時把 `crons` 改回 `["* * * * *"]` 並重新部署，或使用方式一選擇 `start`。
+>
 > 暫停後航班資料會停止更新，網站仍可存取但顯示最後一次的資料。
 
 ### 檢查部署歷史
@@ -503,6 +510,7 @@ Cloudflare Cron Trigger 有 ±30 秒誤差，屬正常現象。若完全沒執�
 | Secret `CF_ACCOUNT_KEY` | repo Secrets | Worker 部署 | 否（若保留 Worker） | 無法自動部署 Worker |
 | Workflow `Deploy to GitHub Pages` | id `224215354` | 前端自動部署 | 否 | 前端需手動部署 |
 | Workflow `部署 Worker 至 Cloudflare` | id `253468033` | Worker 自動部署 + 建 Release | 視需求 | 推送 Worker 變更不會自動上線 |
+| Workflow `啟動或停止 Worker 排程` | `toggle-worker-schedule.yml` | 手動啟動／停止 Cron 排程 | 視需求 | 需改用 Dashboard 或設定檔切換 |
 | Workflow `Flight cache -> Azure Blob` | id `224215355`（**已停用**） | 舊版長時段輪詢備援 | 可 | 失去備援輪詢能力 |
 | Release / Tag | `worker-20260425172609`、`worker-20260330181731` | Worker 部署記錄 | 可 | 失去部署歷程 |
 
